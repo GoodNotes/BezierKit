@@ -77,6 +77,14 @@ private class Node {
     }
 }
 
+private extension PathComponent {
+    /// The middle of the first element that has a normal. An element without length does not, and cannot be classified.
+    var sampleLocation: IndexedPathComponentLocation {
+        let locations = (0 ..< numberOfElements).lazy.map { IndexedPathComponentLocation(elementIndex: $0, t: 0.5) }
+        return locations.first { self.normal(at: $0).x.isFinite } ?? locations[0]
+    }
+}
+
 private class Edge {
     enum Solution {
         case no
@@ -109,7 +117,7 @@ private class Edge {
 
     func visitCoincidentEdges() {
         let component = self.component
-        let location = IndexedPathComponentLocation(elementIndex: 0, t: 0.5)
+        let location = component.sampleLocation
         let point = component.point(at: location)
         let normal = component.normal(at: location)
         let smallDistance: Double = AugmentedGraph.smallDistance
@@ -276,7 +284,7 @@ private extension AugmentedGraph {
         func classifyEdge(_ edge: Edge) {
             // TODO: we use a crummy point location
             let component = edge.component
-            let location = IndexedPathComponentLocation(elementIndex: 0, t: 0.5)
+            let location = component.sampleLocation
             let point = component.point(at: location)
             let normal = component.normal(at: location)
             let smallDistance: Double = AugmentedGraph.smallDistance

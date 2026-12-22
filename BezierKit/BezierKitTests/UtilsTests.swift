@@ -54,20 +54,20 @@ class UtilsTests: XCTestCase {
         XCTAssertEqual(filtered.first!, Double(0.1499651773565319), accuracy: 1.0e-3)
     }
 
-//    func testDrootsCubicWorldIssue2() {
-//        // this data is actually very close to a quadratic. It may get the wrong
-//        // answer is if is recognized as a cubic
-//        let points: [Double] = [
-//            0.0000010000090924222604,
-//            0.0000013261883395898622,
-//            -0.1484297874302456,
-//            -0.44529201466082213
-//        ]
-//        let r = drootsCubicTestHelper(points[0], points[1], points[2], points[3])
-//        let filtered = r.filter { $0 >= 0 && $0 <= 1 }
-//        XCTAssertEqual(filtered.count, 1)
-//        XCTAssertEqual(filtered.first!, Double(0.0014849), accuracy: 1.0e-4)
-//    }
+    func testDrootsCubicWorldIssue2() {
+        // this data is actually very close to a quadratic. It may get the wrong
+        // answer is if is recognized as a cubic
+        let points: [Double] = [
+            0.0000010000090924222604,
+            0.0000013261883395898622,
+            -0.1484297874302456,
+            -0.44529201466082213
+        ]
+        let r = drootsCubicTestHelper(points[0], points[1], points[2], points[3])
+        let filtered = r.filter { $0 >= 0 && $0 <= 1 }
+        XCTAssertEqual(filtered.count, 1)
+        XCTAssertEqual(filtered.first!, Double(0.0014849), accuracy: 1.0e-4)
+    }
 
     func testDrootsCubicWorldIssue3() {
         // this data causes issue #81 on GitHub
@@ -134,5 +134,56 @@ class UtilsTests: XCTestCase {
         let tEnd = 0.45268493225341283
         XCTAssertEqual(Utils.map(0, 0, 1, tStart, tEnd), tStart, "start of first interval (0) should map to start of second interval exactly (tStart)")
         XCTAssertEqual(Utils.map(1, 0, 1, tStart, tEnd), tEnd, "end of first interval (1) should map to end of second interval exactly (tEnd)")
+    }
+
+    func testDrootsWithSmallLeadingCoefficient() {
+        // The leading coefficient is small when a curve is almost symmetric or its control points almost evenly spaced.
+        // One root is far away then, and the others must not lose their digits to it.
+        for root in [0.1, 0.4, 0.45] {
+            for far in [1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, -1.0e4, -1.0e7] {
+                // blossom of -4 * (t - root) * (t - 0.8) * (1 - t / far)
+                func value(_ x: Double, _ y: Double, _ z: Double) -> Double {
+                    func term(_ a: Double, _ b: Double, _ c: Double) -> Double { (a - root) * (b - 0.8) * (1 - c / far) }
+                    return -4 * (term(x, y, z) + term(x, z, y) + term(y, x, z) + term(y, z, x) + term(z, x, y) + term(z, y, x)) / 6
+                }
+                let roots = drootsCubicTestHelper(value(0, 0, 0), value(0, 0, 1), value(0, 1, 1), value(1, 1, 1)).filter { 0 ... 1 ~= $0 }
+                XCTAssertEqual(roots.count, 2, "far \(far)")
+                XCTAssertEqual(roots.first ?? -1, root, accuracy: 1.0e-11, "far \(far)")
+                XCTAssertEqual(roots.last ?? -1, 0.8, accuracy: 1.0e-11, "far \(far)")
+            }
+        }
+        for small in [1.0e-2, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-8, 1.0e-12, 0] {
+            // 2 - 4 * t + small * t^2, whose root is close to 0.5
+            let roots = drootsQuadraticTestHelper(2, 0, -2 + small).filter { 0 ... 1 ~= $0 }
+            XCTAssertEqual(roots.count, 1)
+            let root = roots.first ?? -1
+            XCTAssertEqual(2 - 4 * root + small * root * root, 0, accuracy: 1.0e-15, "small \(small)")
+        }
+    }
+
+    func testDrootsDoubleRoot() {
+        // 3 * (3 * t - 1)^2 * (3 * t - 3083): rounding must not turn the double root into no root
+        let cubic = drootsCubicTestHelper(-9249, 9252, -12, -36960)
+        XCTAssertEqual(cubic.count, 2)
+        XCTAssertEqual(cubic.first ?? -1, 1.0 / 3.0, accuracy: 1.0e-7)
+        XCTAssertEqual(cubic.last ?? -1, 3083.0 / 3.0, accuracy: 1.0e-9)
+        // the radical is exactly zero, so there is one root
+        XCTAssertEqual(drootsQuadraticTestHelper(0.01, -0.02, 0.04), [1.0 / 3.0])
+        // no roots at all, and two roots that are close together
+        XCTAssertEqual(drootsQuadraticTestHelper(1.0, -1.0 + 1.0e-12, 1.0), [])
+        XCTAssertEqual(drootsQuadraticTestHelper(1.0, -1.0 - 1.0e-12, 1.0).count, 2)
+    }
+
+    func testDrootsWithSmallLeadingCoefficientKeepsEndRootsAndOrder() {
+        // exact root at t = 1, the last one with a far root that is negative
+        XCTAssertEqual(drootsCubicTestHelper(-666111, -437962, -215928, 0).filter { abs($0 - 1) < 1.0e-9 }.count, 1)
+        let end = drootsCubicTestHelper(15739416, 7509809, 2263250, 0)
+        XCTAssertEqual(end.filter { $0 == 1 }.count, 1)
+        XCTAssertEqual(end, end.sorted())
+        XCTAssertEqual(end.count, 3)
+        let start = drootsCubicTestHelper(0, -4234929, -7429814, -9584571)
+        XCTAssertEqual(start.filter { $0 == 0 }.count, 1)
+        XCTAssertEqual(start, start.sorted())
+        XCTAssertEqual(start.count, 3)
     }
 }

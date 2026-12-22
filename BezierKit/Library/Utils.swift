@@ -182,6 +182,25 @@ class Utils {
         let p2 = Double(p2)
         let p3 = Double(p3)
         let d = -p0 + 3 * p1 - 3 * p2 + p3
+        do {
+            // If d is small one root is far away, and the formula below loses the digits of the other two.
+            // Find that root and divide it out, which leaves a quadratic polynomial.
+            let a = 3 * p0 - 6 * p1 + 3 * p2
+            let b = 3 * p1 - 3 * p0
+            if d != 0, abs(a) > 1000 * abs(d), a * a > 100 * abs(d) * max(abs(b), abs(p0)) {
+                var root = -a / d
+                for _ in 0 ..< 8 {
+                    root = -(a + (b + p0 / root) / root) / d
+                }
+                let c0 = -p0 / root
+                let c1 = (c0 - b) / root
+                let c2 = (c1 - a) / root
+                if root < 0 { callback(root) }
+                droots(c0, 0.5 * c1 + c0, p3 == 0 ? 0 : c2 + c1 + c0, callback: callback) // 0 if there is a root at t = 1
+                if root > 0 { callback(root) }
+                return
+            }
+        }
         let smallValue = 1.0e-8
         guard abs(d) >= smallValue else {
             // solve the quadratic polynomial at^2 + bt + c instead
@@ -218,9 +237,10 @@ class Utils {
             }
         } else if discriminant > tinyValue {
             let sd = BezierMath.sqrt(discriminant)
-            let u1 = crt(-q2 + sd)
-            let v1 = crt(q2 + sd)
-            callback(Double(u1 - v1 - a / 3))
+            // the product of the two cube roots is p / 3, so only the larger one has to be computed from q and sd
+            let u1 = crt(abs(q2) + sd)
+            let v1 = p / (3 * u1)
+            callback((q2 < 0 ? u1 - v1 : v1 - u1) - a / 3)
         } else if discriminant.isNaN == false {
             let u1 = q2 < 0 ? crt(-q2) : -crt(q2)
             let root1 = Double(2 * u1 - a / 3)
@@ -245,18 +265,24 @@ class Utils {
         let p2 = Double(p2)
         let d = p0 - 2.0 * p1 + p2
         guard d.isFinite else { return }
-        guard abs(d) > epsilon else {
+        guard d != 0 else {
             if p0 != p1 {
                 callback(Double(0.5 * p0 / (p0 - p1)))
             }
             return
         }
         let radical = p1 * p1 - p0 * p2
-        guard radical >= 0 else { return }
-        let m1 = BezierMath.sqrt(radical)
+        // the radical of a double root is zero, but it can be negative because of rounding, here and in p0, p1 and p2
+        guard radical >= -16 * Double.ulpOfOne * (p1 * p1 + abs(p0 * p2)) else { return }
         let m2 = p0 - p1
-        let v1 = Double((m2 + m1) / d)
-        let v2 = Double((m2 - m1) / d)
+        guard radical > 0 else {
+            callback(m2 / d)
+            return
+        }
+        // adding numbers with the same sign does not lose digits, also if d is small
+        let m1 = m2 + (m2 < 0 ? -1 : 1) * BezierMath.sqrt(radical)
+        let v1 = p2 == 0 ? 1 : m1 / d
+        let v2 = p2 == 0 ? p0 / d : p0 / m1
         if v1 < v2 {
             callback(v1)
             callback(v2)

@@ -220,4 +220,23 @@ class PathComponentTests: XCTestCase {
             XCTAssertEqual(arrayByEnumerating(component: circlePathComponent, includeControlPoints: true), circlePathComponent.points)
         }
     #endif
+
+    func testContainsCloseToCurveWithSmallLeadingCoefficient() {
+        // The first curve is almost symmetric. The y coordinates of the second one are close to a multiple of (t - 18)^3 plus a constant.
+        for nudge in [0.0, 1.0e-7, 1.0e-6, 1.0e-5, 1.0e-4, 5.0e-4, 1.0e-3] {
+            let arc = CubicCurve(p0: Point(x: 0, y: nudge), p1: Point(x: 2, y: 2), p2: Point(x: 5, y: 2), p3: Point(x: 7, y: 0))
+            let almostStraight = CubicCurve(p0: Point(x: 0, y: nudge), p1: Point(x: 6, y: 3.24), p2: Point(x: 12, y: 6.30), p3: Point(x: 18, y: 9.19))
+            for curve in [arc, almostStraight] {
+                let below = Point(x: curve.p0.x, y: curve.p0.y - 5)
+                let component = PathComponent(curves: [curve, LineSegment(p0: curve.p3, p1: below), LineSegment(p0: below, p1: curve.p0)])
+                for i in 1 ..< 20 {
+                    let t = Double(i) / 20
+                    let normal = curve.normal(at: t)
+                    let up = (normal.y > 0 ? 1.0e-8 : -1.0e-8) * normal
+                    XCTAssertFalse(component.contains(curve.point(at: t) + up), "nudge \(nudge) t \(t)")
+                    XCTAssertTrue(component.contains(curve.point(at: t) - up), "nudge \(nudge) t \(t)")
+                }
+            }
+        }
+    }
 }

@@ -26,16 +26,31 @@ public extension Path {
     }
 
     func crossingsRemoved(accuracy: Double = BezierKit.defaultIntersectionAccuracy) -> Path {
-        let intersections = selfIntersections(accuracy: accuracy)
-        let augmentedGraph = AugmentedGraph(path1: self, path2: self, intersections: intersections, operation: .removeCrossings)
-        return augmentedGraph.performOperation()
+        return crossingsRemovedGraph(accuracy: accuracy).performOperation()
+    }
+
+    /// Same as `crossingsRemoved(accuracy:)`, but returns `nil` unless every edge that is classified as boundary is in exactly
+    /// one contour. A contour is lost without notice if none of its edges is classified as boundary.
+    func crossingsRemovedIfComplete(accuracy: Double = BezierKit.defaultIntersectionAccuracy) -> Path? {
+        return crossingsRemovedGraph(accuracy: accuracy).performOperationIfComplete()
+    }
+
+    /// Same as `subtract(_:accuracy:)`, but returns `nil` in the same cases as `crossingsRemovedIfComplete(accuracy:)`.
+    func subtractIfComplete(_ other: Path, accuracy: Double = BezierKit.defaultIntersectionAccuracy) -> Path? {
+        return booleanOperationGraph(.subtract, with: other.reversed(), accuracy: accuracy).performOperationIfComplete()
     }
 }
 
 private extension Path {
+    func crossingsRemovedGraph(accuracy: Double) -> AugmentedGraph {
+        return AugmentedGraph(path1: self, path2: self, intersections: selfIntersections(accuracy: accuracy), operation: .removeCrossings)
+    }
+
+    func booleanOperationGraph(_ operation: BooleanPathOperation, with other: Path, accuracy: Double) -> AugmentedGraph {
+        return AugmentedGraph(path1: self, path2: other, intersections: intersections(with: other, accuracy: accuracy), operation: operation)
+    }
+
     func performBooleanOperation(_ operation: BooleanPathOperation, with other: Path, accuracy: Double) -> Path {
-        let intersections = self.intersections(with: other, accuracy: accuracy)
-        let augmentedGraph = AugmentedGraph(path1: self, path2: other, intersections: intersections, operation: operation)
-        return augmentedGraph.performOperation()
+        return booleanOperationGraph(operation, with: other, accuracy: accuracy).performOperation()
     }
 }

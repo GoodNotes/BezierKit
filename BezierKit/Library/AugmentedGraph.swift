@@ -36,6 +36,11 @@ private class Node {
         return neighbors.contains(where: { $0 === node })
     }
 
+    /// Outlines are only linked in pairs, so where three of them meet two nodes can have just a neighbor in common.
+    var nodesAtSameCrossing: [Node] {
+        return [self] + neighbors + neighbors.flatMap { $0.neighbors }
+    }
+
     func addNeighbor(_ node: Node) {
         assert(neighborsContain(node) == false)
         neighbors.append(node)
@@ -77,6 +82,14 @@ private class Node {
     }
 }
 
+private extension PathComponent {
+    /// The middle of the first element that has a normal. An element without length does not, and cannot be classified.
+    var sampleLocation: IndexedPathComponentLocation {
+        let locations = (0 ..< numberOfElements).lazy.map { IndexedPathComponentLocation(elementIndex: $0, t: 0.5) }
+        return locations.first { self.normal(at: $0).x.isFinite } ?? locations[0]
+    }
+}
+
 private class Edge {
     enum Solution {
         case no
@@ -86,6 +99,7 @@ private class Edge {
 
     var visited: Bool = false
     var inSolution: Solution = .no
+    var isInContour: Bool = false
 
     let endingNode: Node
     let startingNode: Node
@@ -107,9 +121,27 @@ private class Edge {
         return endingNode.pathComponent.split(from: startingNode.componentLocation, to: nextLocation)
     }
 
+    /// This edge and the ones on top of it, which are the same piece of the boundary
+    var coincidentEdges: [Edge] {
+        var edges = [self]
+        for node in startingNode.nodesAtSameCrossing {
+            for (edge, end) in [(node.forwardEdge, node.forwardEdge?.endingNode), (node.backwardEdge, node.backwardEdge?.startingNode)] {
+                guard let edge = edge, let end = end, edges.contains(where: { $0 === edge }) == false else { continue }
+                if end.nodesAtSameCrossing.contains(where: { $0 === endingNode }), isCoincident(with: edge) { edges.append(edge) }
+            }
+        }
+        return edges
+    }
+
+    /// Whether the other edge is so close that the two sides of this edge cannot be told apart from the sides of the other one
+    func isCoincident(with edge: Edge) -> Bool {
+        let point = component.point(at: component.sampleLocation)
+        return edge.component.pointIsWithinDistanceOfBoundary(point, distance: AugmentedGraph.smallDistance)
+    }
+
     func visitCoincidentEdges() {
         let component = self.component
-        let location = IndexedPathComponentLocation(elementIndex: 0, t: 0.5)
+        let location = component.sampleLocation
         let point = component.point(at: location)
         let normal = component.normal(at: location)
         let smallDistance: Double = AugmentedGraph.smallDistance
@@ -254,6 +286,7 @@ class AugmentedGraph {
                     let node = edge.startingNode
                     guard let path = findUnvisitedPath(from: node, to: node, preferring: edge.inSolution) else { return }
                     guard path.count > 0 else { return }
+                    path.forEach { $0.0.isInContour = true }
                     list.append(self.createComponent(using: path))
                 }
             }
@@ -264,6 +297,21 @@ class AugmentedGraph {
             performOperation(for: graph2, appendingToComponents: &components)
         }
         return Path(components: components)
+    }
+
+    /// - Returns: `nil` unless every edge that is classified as boundary is in exactly one closed contour, where edges that lie
+    /// on top of each other count as one. It is in none if a contour could not be closed, because a crossing is missing or an
+    /// edge is classified wrongly. It is in two if edges on top of each other were both used, which for example fills a hole.
+    /// A contour is lost without notice if none of its edges is classified as boundary.
+    func performOperationIfComplete() -> Path? {
+        let path = performOperation()
+        var isComplete = true
+        for graph in operation == .removeCrossings ? [graph1] : [graph1, graph2] {
+            graph.components.forEach { $0.forEachEdge { edge in
+                isComplete = isComplete && (edge.inSolution == .no || edge.coincidentEdges.filter { $0.isInContour }.count == 1)
+            } }
+        }
+        return isComplete ? path : nil
     }
 }
 
@@ -276,7 +324,7 @@ private extension AugmentedGraph {
         func classifyEdge(_ edge: Edge) {
             // TODO: we use a crummy point location
             let component = edge.component
-            let location = IndexedPathComponentLocation(elementIndex: 0, t: 0.5)
+            let location = component.sampleLocation
             let point = component.point(at: location)
             let normal = component.normal(at: location)
             let smallDistance: Double = AugmentedGraph.smallDistance
